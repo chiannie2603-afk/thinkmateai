@@ -361,28 +361,60 @@ function slim(){const c=JSON.parse(JSON.stringify(S));c.sessions=c.sessions.slic
 function save(){S.upd=Date.now();try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}clearTimeout(saveT);saveT=setTimeout(pushRemote,1500)}
 async function pushRemote(){if(!REMOTE.doc)return;try{await REMOTE.doc.set({json:JSON.stringify(slim()),upd:S.upd});REMOTE.state='ok'}catch(e){REMOTE.state='err'}}
 
-/* ============ Năng lực nền tảng: AI (sample) + đồng bộ (db) ============ */
-let SAMPLE=null,CAN_IMG=false;
-function setPill(){const p=$('#aiPill');if(!p)return;p.className='pill '+(SAMPLE?'on':'off');p.lastChild.textContent=SAMPLE?'AI bật':'AI ngoại tuyến'}
+/* ============ Năng lực nền tảng: AI (Cloudflare Worker + Gemini) ============ */
+const WORKER_URL = 'https://thinkmate-api.chiannie2603.workers.dev';
+let SAMPLE = true, CAN_IMG = false;
+
+function setPill(){
+  const p = $('#aiPill');
+  if(!p) return;
+  p.className = 'pill ' + (SAMPLE ? 'on' : 'off');
+  p.lastChild.textContent = SAMPLE ? 'AI bật' : 'AI ngoại tuyến';
+}
+
 async function initCaps(){
-  if(!(window.claude&&window.claude.use))return;
-  try{SAMPLE=await window.claude.use('sample');if(SAMPLE&&SAMPLE.limits){try{CAN_IMG=!!(await SAMPLE.limits()).images}catch(e){}}}catch(e){SAMPLE=null}
-  setPill();initDict();
+  setPill();
+  if(!(window.claude && window.claude.use)) return;
   try{
-    const db=await window.claude.use('db'),user=await window.claude.use('user');
-    if(db&&user){const id=await user.id();if(id){REMOTE.doc=db.doc('data/users/'+id+'/state');FB.doc=db.doc('feedback/'+id);REMOTE.docs=REMOTE.doc.collection('docs');syncDocs();
-      const snap=await Promise.race([REMOTE.doc.get(),new Promise((_,r)=>setTimeout(()=>r(0),10000))]);
-      if(snap&&snap.exists){const d=snap.data()||{};if(d.json&&(d.upd||0)>(S.upd||0)){try{S=Object.assign(DEF(),JSON.parse(d.json));S.upd=d.upd;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}render()}catch(e){}}else if((S.upd||0)>(d.upd||0)){pushRemote()}}
-      else if(S.upd)pushRemote();}}
+    const db = await window.claude.use('db'), user = await window.claude.use('user');
+    if(db && user){
+      const id = await user.id();
+      if(id){
+        REMOTE.doc = db.doc('data/users/' + id + '/state');
+        FB.doc = db.doc('feedback/' + id);
+        REMOTE.docs = REMOTE.doc.collection('docs');
+        syncDocs();
+        const snap = await Promise.race([REMOTE.doc.get(), new Promise((_, r) => setTimeout(() => r(0), 10000))]);
+        if(snap && snap.exists){
+          const d = snap.data() || {};
+          if(d.json && (d.upd || 0) > (S.upd || 0)){
+            try{ S = Object.assign(DEF(), JSON.parse(d.json)); S.upd = d.upd; try{ localStorage.setItem(LS, JSON.stringify(S)) }catch(e){} render(); }catch(e){}
+          } else if((S.upd || 0) > (d.upd || 0)){ pushRemote(); }
+        } else if(S.upd) pushRemote();
+      }
+    }
   }catch(e){}
 }
-async function aiJson(prompt,opts){
-  if(!SAMPLE)throw new Error('noai');
-  if(LANG!=='vi'&&LANG_NOTE[LANG])prompt=LANG_NOTE[LANG]+'\n'+prompt;
-  const call=SAMPLE.json?SAMPLE.json(prompt,Object.assign({cache:false,modelTier:'quick'},opts||{})):SAMPLE(prompt,opts).then(r=>JSON.parse((r.text||'').replace(/^```json|```$/g,'')));
-  let v=await Promise.race([call,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),50000))]);
-  if(typeof v==='string'){v=JSON.parse(v.replace(/^```(json)?|```$/g,'').trim())}
-  return v;
+
+async function aiJson(prompt, opts){
+  if(LANG !== 'vi' && LANG_NOTE[LANG]) prompt = LANG_NOTE[LANG] + '\n' + prompt;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 50000);
+  try{
+    const res = await fetch(WORKER_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
+      signal: controller.signal
+    });
+    const data = await res.json();
+    if(!res.ok || data.error) throw new Error(data.error || 'worker_error');
+    const raw = String(data.reply || '').replace(/```json|```/gi, '').trim();
+    const match = raw.match(/\{[\s\S]*\}/);
+    return JSON.parse(match ? match[0] : raw);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /* ============ Ngân hàng câu hỏi mẫu (dùng khi AI ngoại tuyến) ============ */
