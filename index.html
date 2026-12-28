@@ -362,7 +362,7 @@ function save(){S.upd=Date.now();try{localStorage.setItem(LS,JSON.stringify(S))}
 async function pushRemote(){if(!REMOTE.doc)return;try{await REMOTE.doc.set({json:JSON.stringify(slim()),upd:S.upd});REMOTE.state='ok'}catch(e){REMOTE.state='err'}}
 
 /* ============ Năng lực nền tảng: AI (Cloudflare Worker + Gemini) ============ */
-const WORKER_URL = 'https://thinkmate-api.chiannie2603.workers.dev';
+const WORKER_URL = 'https://thinkmateai-sigma.vercel.app/api/chat';
 let SAMPLE = true, CAN_IMG = false;
 
 function setPill(){
